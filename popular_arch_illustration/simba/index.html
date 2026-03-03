@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simba Dataflow Explorer</title>
+  <style>
+    :root {
+      --bg0: #14170a;
+      --bg1: #26331a;
+      --card: #1a2515cc;
+      --ink: #eff7e5;
+      --muted: #b7caa6;
+      --accent: #f2aa52;
+      --accent2: #8be08f;
+      --accent3: #84c8ff;
+      --chiplet: #2e4a2c;
+      --chiplet-active: #5a7f3d;
+      --pe: #355a34;
+      --pe-active: #f2aa52;
+      --border: #c4dda733;
+      --tick-ms: 700ms;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 10% 16%, #375632 0, transparent 35%),
+        radial-gradient(circle at 85% 14%, #584425 0, transparent 30%),
+        linear-gradient(150deg, var(--bg0), var(--bg1));
+      overflow-x: hidden;
+    }
+
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.45;
+      background-image: linear-gradient(transparent 96%, #ffffff08 96%),
+                        linear-gradient(90deg, transparent 96%, #ffffff08 96%);
+      background-size: 34px 34px;
+      animation: drift 30s linear infinite;
+    }
+
+    .wrap {
+      width: min(1220px, 95vw);
+      margin: 28px auto 42px;
+      display: grid;
+      gap: 16px;
+      animation: intro 500ms ease-out both;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--card);
+      backdrop-filter: blur(5px);
+      padding: 16px;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-family: "Alegreya Sans SC", "Trebuchet MS", sans-serif;
+      font-size: clamp(1.4rem, 4.4vw, 2.2rem);
+      letter-spacing: 0.03em;
+    }
+
+    .hero p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.44;
+      max-width: 86ch;
+      font-size: 0.97rem;
+    }
+
+    .top {
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 16px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    button {
+      border: 1px solid #ffffff33;
+      background: #375a2e;
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 140ms ease, background 140ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:active { transform: translateY(1px); }
+
+    input[type="range"] {
+      accent-color: var(--accent2);
+      width: 160px;
+    }
+
+    .cycle {
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      color: #ffe4b8;
+      margin-bottom: 8px;
+      font-size: 1rem;
+    }
+
+    .simba-layout {
+      position: relative;
+      display: grid;
+      grid-template-columns: 190px 220px 1fr 220px;
+      gap: 12px;
+      align-items: start;
+    }
+
+    .lane-box, .chiplet-zone {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #172415;
+      padding: 10px;
+      min-height: 0;
+      position: relative;
+      z-index: 1;
+    }
+
+    .lane-box h3,
+    .chiplet-zone h3,
+    .stream-box h3,
+    .mini h3 {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent2);
+    }
+
+    .queue {
+      display: grid;
+      gap: 6px;
+    }
+
+    .chip {
+      border: 1px solid #ffffff24;
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.79rem;
+      background: #2d4530;
+      color: #ecf9ea;
+    }
+
+    .chip.dim { opacity: 0.5; }
+
+    .chiplet-zone {
+      width: 460px;
+      min-width: 460px;
+      height: auto;
+      overflow: hidden;
+      justify-self: center;
+      display: grid;
+      grid-template-rows: auto auto auto;
+      gap: 8px;
+    }
+
+    .chiplet-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(180px, 1fr));
+      gap: 10px;
+      align-content: start;
+      z-index: 2;
+    }
+
+    .chiplet {
+      border: 1px solid #ffffff2c;
+      border-radius: 10px;
+      background: var(--chiplet);
+      padding: 8px;
+      display: grid;
+      gap: 7px;
+      transition: transform 140ms ease, background 140ms ease;
+    }
+
+    .chiplet.active {
+      background: linear-gradient(140deg, var(--chiplet-active), #4a6936);
+      transform: scale(1.02);
+      box-shadow: 0 0 0 2px #d7efaa3b;
+    }
+
+    .chiplet-title {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      color: #daf6c4;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .local-bufs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .buf {
+      border: 1px solid #ffffff2b;
+      border-radius: 8px;
+      padding: 4px 6px;
+      font-size: 0.72rem;
+      font-family: "JetBrains Mono", monospace;
+      color: #e8f6e4;
+      background: #3a6039;
+    }
+
+    .pe-mini {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 5px;
+    }
+
+    .pe-cell {
+      border: 1px solid #ffffff2c;
+      border-radius: 7px;
+      min-height: 36px;
+      display: grid;
+      place-items: center;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.74rem;
+      background: var(--pe);
+      transition: background 140ms ease;
+    }
+
+    .pe-cell.active {
+      background: linear-gradient(130deg, var(--pe-active), #d38e44);
+      color: #1a220f;
+      font-weight: 700;
+    }
+
+    .flow {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .token {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: left var(--tick-ms) linear, top var(--tick-ms) linear;
+      color: #091208;
+      box-shadow: 0 0 0 1px #ffffff5a;
+    }
+
+    .token.ifmap { background: var(--accent2); }
+    .token.weight { background: var(--accent); }
+    .token.psum { background: var(--accent3); }
+
+    .mapping {
+      border: 1px solid #ffffff1f;
+      border-radius: 10px;
+      background: #1f3120;
+      padding: 8px;
+      font-family: "JetBrains Mono", monospace;
+      color: #d9efc7;
+      font-size: 0.82rem;
+      min-height: 3.6em;
+    }
+
+    .stream {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stream-box {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #1a2a19;
+      padding: 10px;
+      min-height: 150px;
+    }
+
+    .operand-line {
+      border: 1px solid #ffffff22;
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.76rem;
+      background: #2b3d26;
+      color: #eef9de;
+      line-height: 1.35;
+    }
+
+    .operand-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(260px, 1fr));
+      gap: 8px;
+    }
+
+    .matrices {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .mini {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #1a2b19;
+      padding: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.82rem;
+    }
+
+    td {
+      border: 1px solid #ffffff1d;
+      text-align: center;
+      padding: 6px 2px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 7px;
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+      vertical-align: -1px;
+      margin-right: 4px;
+    }
+
+    @media (max-width: 1120px) {
+      .top { grid-template-columns: 1fr; }
+      .simba-layout { grid-template-columns: 1fr; }
+      .chiplet-zone { width: 100%; min-width: 0; }
+      .operand-strip { grid-template-columns: 1fr; }
+      .matrices { grid-template-columns: 1fr; }
+    }
+
+    @keyframes intro {
+      from { transform: translateY(8px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    @keyframes drift {
+      from { transform: translate3d(0,0,0); }
+      to { transform: translate3d(-34px,-34px,0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="backdrop"></div>
+  <main class="wrap">
+    <section class="panel hero">
+      <h1>Simba: Hierarchical Inference Dataflow Explorer</h1>
+      <p>
+        This page illustrates a Simba-like hierarchy: DRAM feeds a global buffer, data is distributed across chiplets,
+        each chiplet reuses local SRAM + PE lanes, then partial sums are committed back. The schedule below shows tiled
+        matrix multiply with 2x2 output tiles mapped to a 2x2 chiplet mesh.
+      </p>
+    </section>
+
+    <section class="top">
+      <article class="panel">
+        <div class="controls">
+          <button id="play">Play</button>
+          <button id="pause">Pause</button>
+          <button id="stepBack">Step -1</button>
+          <button id="step">Step +1</button>
+          <button id="reset">Reset</button>
+          <label>
+            Speed
+            <input id="speed" type="range" min="120" max="1400" step="40" value="700" />
+          </label>
+        </div>
+
+        <div class="cycle" id="cycle">Executed steps: 0 / 8 | Next: --</div>
+
+        <div class="simba-layout" id="layout">
+          <aside class="lane-box">
+            <h3>Off-Chip DRAM</h3>
+            <div class="queue" id="dramQueue"></div>
+            <div class="legend">
+              <span><span class="dot" style="background:#8be08f"></span>ifmap block</span>
+              <span><span class="dot" style="background:#f2aa52"></span>weight block</span>
+            </div>
+          </aside>
+
+          <aside class="lane-box">
+            <h3>Global Buffer + Router</h3>
+            <div class="queue" id="globalQueue"></div>
+          </aside>
+
+          <section class="chiplet-zone">
+            <h3>Chiplet Mesh (2x2), each with 2x2 PE lanes</h3>
+            <div class="flow" id="flow"></div>
+            <div class="chiplet-grid" id="chipletGrid"></div>
+            <div class="mapping" id="mapping"></div>
+          </section>
+
+          <aside class="lane-box">
+            <h3>Output + Reduce</h3>
+            <div class="queue" id="outQueue"></div>
+          </aside>
+        </div>
+      </article>
+
+      <article class="panel stream">
+        <div class="stream-box">
+          <h3>Current Simba Mapping</h3>
+          <div class="queue" id="mapQueue"></div>
+        </div>
+        <div class="stream-box">
+          <h3>Traffic Snapshot</h3>
+          <div class="queue" id="trafficQueue"></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="matrices">
+        <div class="mini">
+          <h3>Activation Matrix A (4x4)</h3>
+          <table id="matA"></table>
+        </div>
+        <div class="mini">
+          <h3>Weight Matrix B (4x4)</h3>
+          <table id="matB"></table>
+        </div>
+        <div class="mini">
+          <h3>Output Matrix C (4x4)</h3>
+          <table id="matC"></table>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3 style="margin:0 0 8px; font-size:0.9rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent2);">
+        PE Operand Sources (Active Chiplet)
+      </h3>
+      <div class="operand-strip" id="operandQueue"></div>
+    </section>
+  </main>
+
+  <script>
+    const N = 4;
+    const TILE = 2;
+    const GRID = 2;
+
+    const A = [
+      [2, 1, 0, 3],
+      [1, 2, 1, 0],
+      [0, 1, 3, 2],
+      [2, 0, 1, 1]
+    ];
+
+    const B = [
+      [1, 0, 2, 1],
+      [2, 1, 0, 2],
+      [1, 3, 1, 0],
+      [0, 2, 2, 1]
+    ];
+
+    const schedule = [];
+    for (let kb = 0; kb < GRID; kb++) {
+      for (let tr = 0; tr < GRID; tr++) {
+        for (let tc = 0; tc < GRID; tc++) {
+          schedule.push({ kb, tr, tc });
+        }
+      }
+    }
+
+    let step = 0;
+    let timer = null;
+    let C = zero(N);
+
+    const TOTAL = schedule.length;
+
+    const cycleEl = document.getElementById("cycle");
+    const dramQueueEl = document.getElementById("dramQueue");
+    const globalQueueEl = document.getElementById("globalQueue");
+    const outQueueEl = document.getElementById("outQueue");
+    const mapQueueEl = document.getElementById("mapQueue");
+    const operandQueueEl = document.getElementById("operandQueue");
+    const trafficQueueEl = document.getElementById("trafficQueue");
+    const mappingEl = document.getElementById("mapping");
+    const chipletGridEl = document.getElementById("chipletGrid");
+    const flowEl = document.getElementById("flow");
+
+    const chiplets = [];
+
+    function zero(n) {
+      return Array.from({ length: n }, () => Array(n).fill(0));
+    }
+
+    function drawTable(id, m) {
+      const table = document.getElementById(id);
+      table.innerHTML = "";
+      m.forEach((row) => {
+        const tr = document.createElement("tr");
+        row.forEach((v) => {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+    }
+
+    function chipletId(tr, tc) {
+      return tr * GRID + tc;
+    }
+
+    function blockToString(mat, r0, c0) {
+      return `[${mat[r0][c0]},${mat[r0][c0 + 1]} | ${mat[r0 + 1][c0]},${mat[r0 + 1][c0 + 1]}]`;
+    }
+
+    function matMul2(a, b) {
+      const out = [[0, 0], [0, 0]];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 2; j++) {
+          out[i][j] = a[i][0] * b[0][j] + a[i][1] * b[1][j];
+        }
+      }
+      return out;
+    }
+
+    function getABlocks(op) {
+      const ar = op.tr * TILE;
+      const ac = op.kb * TILE;
+      const br = op.kb * TILE;
+      const bc = op.tc * TILE;
+
+      const aBlock = [
+        [A[ar][ac], A[ar][ac + 1]],
+        [A[ar + 1][ac], A[ar + 1][ac + 1]]
+      ];
+
+      const bBlock = [
+        [B[br][bc], B[br][bc + 1]],
+        [B[br + 1][bc], B[br + 1][bc + 1]]
+      ];
+
+      return { aBlock, bBlock, ar, ac, br, bc };
+    }
+
+    function buildChiplets() {
+      for (let tr = 0; tr < GRID; tr++) {
+        chiplets[tr] = [];
+        for (let tc = 0; tc < GRID; tc++) {
+          const card = document.createElement("div");
+          card.className = "chiplet";
+          card.id = `chiplet-${tr}-${tc}`;
+
+          card.innerHTML = `
+            <div class="chiplet-title">
+              <span>Chiplet ${chipletId(tr, tc)}</span>
+              <span>C tile (${tr},${tc})</span>
+            </div>
+            <div class="local-bufs">
+              <div class="buf" id="abuf-${tr}-${tc}">A-SRAM: idle</div>
+              <div class="buf" id="wbuf-${tr}-${tc}">W-SRAM: idle</div>
+            </div>
+            <div class="pe-mini">
+              <div class="pe-cell" id="pe-${tr}-${tc}-0">0</div>
+              <div class="pe-cell" id="pe-${tr}-${tc}-1">0</div>
+              <div class="pe-cell" id="pe-${tr}-${tc}-2">0</div>
+              <div class="pe-cell" id="pe-${tr}-${tc}-3">0</div>
+            </div>
+          `;
+
+          chipletGridEl.appendChild(card);
+          chiplets[tr][tc] = card;
+        }
+      }
+    }
+
+    function clearHighlights() {
+      for (let tr = 0; tr < GRID; tr++) {
+        for (let tc = 0; tc < GRID; tc++) {
+          chiplets[tr][tc].classList.remove("active");
+          for (let lane = 0; lane < 4; lane++) {
+            const pe = document.getElementById(`pe-${tr}-${tc}-${lane}`);
+            pe.classList.remove("active");
+            pe.textContent = "0";
+          }
+          document.getElementById(`abuf-${tr}-${tc}`).textContent = "A-SRAM: idle";
+          document.getElementById(`wbuf-${tr}-${tc}`).textContent = "W-SRAM: idle";
+        }
+      }
+    }
+
+    function boxCenter(el) {
+      const layout = document.getElementById("layout").getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return {
+        x: rect.left - layout.left + rect.width / 2 - 8,
+        y: rect.top - layout.top + rect.height / 2 - 8
+      };
+    }
+
+    function spawnToken(cls, text, from, to) {
+      const token = document.createElement("div");
+      token.className = `token ${cls}`;
+      token.textContent = text;
+      token.style.left = `${from.x}px`;
+      token.style.top = `${from.y}px`;
+      flowEl.appendChild(token);
+      requestAnimationFrame(() => {
+        token.style.left = `${to.x}px`;
+        token.style.top = `${to.y}px`;
+      });
+    }
+
+    function renderQueues(op, contrib) {
+      const { ar, ac, br, bc } = getABlocks(op);
+
+      dramQueueEl.innerHTML = "";
+      globalQueueEl.innerHTML = "";
+      outQueueEl.innerHTML = "";
+      mapQueueEl.innerHTML = "";
+      operandQueueEl.innerHTML = "";
+      trafficQueueEl.innerHTML = "";
+
+      [
+        `Read A block A[r${ar}-${ar + 1}, c${ac}-${ac + 1}]`,
+        `Read B block B[r${br}-${br + 1}, c${bc}-${bc + 1}]`,
+        `k-block ${op.kb} for chiplet (${op.tr},${op.tc})`
+      ].forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "chip";
+        d.textContent = txt;
+        dramQueueEl.appendChild(d);
+      });
+
+      [
+        `NoC route -> Chiplet ${chipletId(op.tr, op.tc)}`,
+        `A block: ${blockToString(A, ar, ac)}`,
+        `B block: ${blockToString(B, br, bc)}`
+      ].forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "chip";
+        d.textContent = txt;
+        globalQueueEl.appendChild(d);
+      });
+
+      const rowBase = op.tr * TILE;
+      const colBase = op.tc * TILE;
+      [
+        `Partial C(${rowBase},${colBase}) += ${contrib[0][0]}`,
+        `Partial C(${rowBase},${colBase + 1}) += ${contrib[0][1]}`,
+        `Partial C(${rowBase + 1},${colBase}) += ${contrib[1][0]}`,
+        `Partial C(${rowBase + 1},${colBase + 1}) += ${contrib[1][1]}`
+      ].forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "chip";
+        d.textContent = txt;
+        outQueueEl.appendChild(d);
+      });
+
+      const done = op.kb === GRID - 1 ? "final accumulation (tile complete)" : "local accumulation continues";
+      const m1 = document.createElement("div");
+      m1.className = "chip";
+      m1.textContent = `Tile owner: chiplet (${op.tr},${op.tc}) computes C tile (${op.tr},${op.tc})`;
+      mapQueueEl.appendChild(m1);
+      const m2 = document.createElement("div");
+      m2.className = "chip";
+      m2.textContent = `This step uses k-block ${op.kb}; ${done}`;
+      mapQueueEl.appendChild(m2);
+
+      const r0 = op.tr * TILE;
+      const c0 = op.tc * TILE;
+      const lanes = [
+        `PE0 -> C(${r0},${c0}) uses A(${r0},${ac}), A(${r0},${ac + 1}) and B(${br},${c0}), B(${br + 1},${c0})`,
+        `PE1 -> C(${r0},${c0 + 1}) uses A(${r0},${ac}), A(${r0},${ac + 1}) and B(${br},${c0 + 1}), B(${br + 1},${c0 + 1})`,
+        `PE2 -> C(${r0 + 1},${c0}) uses A(${r0 + 1},${ac}), A(${r0 + 1},${ac + 1}) and B(${br},${c0}), B(${br + 1},${c0})`,
+        `PE3 -> C(${r0 + 1},${c0 + 1}) uses A(${r0 + 1},${ac}), A(${r0 + 1},${ac + 1}) and B(${br},${c0 + 1}), B(${br + 1},${c0 + 1})`
+      ];
+      lanes.forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "operand-line";
+        d.textContent = txt;
+        operandQueueEl.appendChild(d);
+      });
+
+      [
+        "Dominant reuse: A/B blocks in chiplet SRAM over two MAC rows",
+        "Short NoC hop: global buffer -> one destination chiplet",
+        "Local PE lanes update 2x2 output tile in parallel"
+      ].forEach((txt) => {
+        const d = document.createElement("div");
+        d.className = "chip";
+        d.textContent = txt;
+        trafficQueueEl.appendChild(d);
+      });
+    }
+
+    function applyOne(op) {
+      const { aBlock, bBlock, ar, ac, br, bc } = getABlocks(op);
+      const contrib = matMul2(aBlock, bBlock);
+
+      const r0 = op.tr * TILE;
+      const c0 = op.tc * TILE;
+      C[r0][c0] += contrib[0][0];
+      C[r0][c0 + 1] += contrib[0][1];
+      C[r0 + 1][c0] += contrib[1][0];
+      C[r0 + 1][c0 + 1] += contrib[1][1];
+
+      const chip = chiplets[op.tr][op.tc];
+      chip.classList.add("active");
+      document.getElementById(`abuf-${op.tr}-${op.tc}`).textContent = `A-SRAM: cols ${ac}-${ac + 1}`;
+      document.getElementById(`wbuf-${op.tr}-${op.tc}`).textContent = `W-SRAM: rows ${br}-${br + 1}`;
+
+      document.getElementById(`pe-${op.tr}-${op.tc}-0`).textContent = C[r0][c0];
+      document.getElementById(`pe-${op.tr}-${op.tc}-1`).textContent = C[r0][c0 + 1];
+      document.getElementById(`pe-${op.tr}-${op.tc}-2`).textContent = C[r0 + 1][c0];
+      document.getElementById(`pe-${op.tr}-${op.tc}-3`).textContent = C[r0 + 1][c0 + 1];
+
+      for (let lane = 0; lane < 4; lane++) {
+        document.getElementById(`pe-${op.tr}-${op.tc}-${lane}`).classList.add("active");
+      }
+
+      mappingEl.textContent =
+        `Step ${step}: DRAM -> Global Buffer fetches A(${ar}-${ar + 1},${ac}-${ac + 1}) and ` +
+        `B(${br}-${br + 1},${op.tc * TILE}-${op.tc * TILE + 1}); router feeds Chiplet ${chipletId(op.tr, op.tc)}; ` +
+        `its 2x2 PE lanes update C tile (${op.tr},${op.tc}).`;
+
+      renderQueues(op, contrib);
+      renderTokens(op);
+    }
+
+    function renderTokens(op) {
+      flowEl.innerHTML = "";
+      const dram = boxCenter(document.querySelectorAll(".lane-box")[0]);
+      const global = boxCenter(document.querySelectorAll(".lane-box")[1]);
+      const chip = boxCenter(chiplets[op.tr][op.tc]);
+      const out = boxCenter(document.querySelectorAll(".lane-box")[2]);
+
+      spawnToken("ifmap", "A", dram, global);
+      spawnToken("weight", "B", { x: dram.x + 12, y: dram.y + 18 }, { x: global.x + 10, y: global.y + 20 });
+      spawnToken("ifmap", "A", global, chip);
+      spawnToken("weight", "B", { x: global.x + 10, y: global.y - 8 }, { x: chip.x + 10, y: chip.y - 8 });
+
+      if (op.kb === GRID - 1) {
+        spawnToken("psum", "C", chip, out);
+      }
+    }
+
+    function renderFrame() {
+      clearHighlights();
+      C = zero(N);
+
+      for (let i = 0; i < step; i++) {
+        applyOne(schedule[i]);
+      }
+
+      if (step === 0) {
+        mappingEl.textContent = "Press Play or Step +1. Simba pipeline waits at reset: blocks in DRAM, router idle, chiplet SRAM empty.";
+        dramQueueEl.innerHTML = `
+          <div class="chip">Ready: tiled A and B blocks in off-chip memory</div>
+          <div class="chip dim">No transfer issued yet</div>
+        `;
+        globalQueueEl.innerHTML = `
+          <div class="chip">Global buffer standing by for next tile fetch</div>
+          <div class="chip dim">NoC routes idle</div>
+        `;
+        outQueueEl.innerHTML = `
+          <div class="chip">C tile buffers are zero</div>
+          <div class="chip dim">No writeback yet</div>
+        `;
+        mapQueueEl.innerHTML = `
+          <div class="chip">Spatial map: 4 chiplets own 4 output 2x2 tiles</div>
+          <div class="chip">Temporal map: k-block 0 then k-block 1</div>
+        `;
+        operandQueueEl.innerHTML = `
+          <div class="operand-line">PE0/PE1 consume row r, PE2/PE3 consume row r+1 from local A-SRAM.</div>
+          <div class="operand-line">PE0/PE2 consume column c, PE1/PE3 consume column c+1 from local W-SRAM.</div>
+          <div class="operand-line">Advance one step to see exact A(i,k) and B(k,j) indices per PE lane.</div>
+        `;
+        trafficQueueEl.innerHTML = `
+          <div class="chip">Traffic target: maximize local SRAM and PE reuse</div>
+          <div class="chip dim">Off-chip traffic only on tile boundaries</div>
+        `;
+        flowEl.innerHTML = "";
+      }
+
+      drawTable("matC", C);
+
+      const nextTxt = step < TOTAL ? `tile(${schedule[step].tr},${schedule[step].tc}), k=${schedule[step].kb}` : "done";
+      cycleEl.textContent = `Executed steps: ${step} / ${TOTAL} | Next: ${nextTxt}`;
+    }
+
+    function play() {
+      if (timer) return;
+      timer = setInterval(() => {
+        if (step >= TOTAL) {
+          pause();
+          return;
+        }
+        step++;
+        renderFrame();
+      }, Number(document.getElementById("speed").value));
+    }
+
+    function pause() {
+      if (!timer) return;
+      clearInterval(timer);
+      timer = null;
+    }
+
+    function stepForward() {
+      pause();
+      if (step < TOTAL) {
+        step++;
+        renderFrame();
+      }
+    }
+
+    function stepBackward() {
+      pause();
+      if (step > 0) {
+        step--;
+        renderFrame();
+      }
+    }
+
+    function reset() {
+      pause();
+      step = 0;
+      renderFrame();
+    }
+
+    document.getElementById("play").addEventListener("click", play);
+    document.getElementById("pause").addEventListener("click", pause);
+    document.getElementById("step").addEventListener("click", stepForward);
+    document.getElementById("stepBack").addEventListener("click", stepBackward);
+    document.getElementById("reset").addEventListener("click", reset);
+
+    document.getElementById("speed").addEventListener("input", (e) => {
+      document.documentElement.style.setProperty("--tick-ms", `${e.target.value}ms`);
+      if (timer) {
+        pause();
+        play();
+      }
+    });
+
+    buildChiplets();
+    drawTable("matA", A);
+    drawTable("matB", B);
+    renderFrame();
+  </script>
+</body>
+</html>

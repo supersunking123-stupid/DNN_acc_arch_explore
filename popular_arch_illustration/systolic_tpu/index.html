@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Systolic TPU Compute Flow</title>
+  <style>
+    :root {
+      --bg0: #07111e;
+      --bg1: #102742;
+      --card: #0e1f35cc;
+      --ink: #eaf2ff;
+      --muted: #99accf;
+      --accent: #ff8a3d;
+      --accent2: #36d2b4;
+      --pe: #13345d;
+      --pe-active: #ffb347;
+      --good: #87f3d8;
+      --warn: #ffd7a8;
+      --border: #6a89b833;
+      --tick-ms: 550ms;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 15% 15%, #1f4a73 0, transparent 35%),
+        radial-gradient(circle at 85% 20%, #3d2b68 0, transparent 28%),
+        linear-gradient(145deg, var(--bg0), var(--bg1));
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.5;
+      background-image: linear-gradient(transparent 96%, #ffffff08 96%),
+                        linear-gradient(90deg, transparent 96%, #ffffff08 96%);
+      background-size: 34px 34px;
+      animation: drift 28s linear infinite;
+    }
+
+    .wrap {
+      width: min(1100px, 94vw);
+      margin: 32px auto 40px;
+      display: grid;
+      gap: 18px;
+      animation: intro 550ms ease-out both;
+    }
+
+    .hero {
+      padding: 18px 22px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: linear-gradient(120deg, #0c213aee, #102b49aa);
+      backdrop-filter: blur(4px);
+    }
+
+    h1 {
+      margin: 0;
+      font-family: "Alegreya Sans SC", "Trebuchet MS", sans-serif;
+      font-size: clamp(1.5rem, 4.5vw, 2.35rem);
+      letter-spacing: 0.03em;
+      font-weight: 700;
+    }
+
+    .subtitle {
+      margin: 8px 0 0;
+      color: var(--muted);
+      max-width: 72ch;
+      line-height: 1.45;
+      font-size: 0.98rem;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--card);
+      backdrop-filter: blur(6px);
+      padding: 16px;
+      animation: reveal 550ms ease-out both;
+    }
+
+    .top {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 16px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    button {
+      border: 1px solid #ffffff33;
+      background: #11345b;
+      color: var(--ink);
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 140ms ease, background 140ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:active { transform: translateY(1px); }
+
+    input[type="range"] {
+      accent-color: var(--accent2);
+      width: 150px;
+    }
+
+    .cycle {
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      font-size: 1.05rem;
+      color: var(--warn);
+      margin-bottom: 6px;
+    }
+
+    .stream {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      font-size: 0.9rem;
+    }
+
+    .stream-box {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      padding: 10px;
+      background: #0b1e34;
+      min-height: 120px;
+    }
+
+    .stream-box h3 {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      color: var(--accent2);
+      text-transform: uppercase;
+    }
+
+    .chip-line {
+      display: flex;
+      gap: 6px;
+      margin: 4px 0;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .chip {
+      background: #244d7a;
+      color: #ebf7ff;
+      border-radius: 8px;
+      padding: 2px 8px;
+      border: 1px solid #ffffff22;
+      font-size: 0.82rem;
+    }
+
+    .array-layout {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      grid-template-rows: auto 1fr;
+      gap: 8px;
+      align-items: start;
+      overflow: auto;
+    }
+
+    .top-labels {
+      grid-column: 2;
+      display: grid;
+      gap: 8px;
+    }
+
+    .left-labels {
+      grid-row: 2;
+      display: grid;
+      gap: 8px;
+    }
+
+    .tag {
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: #0a233e;
+      border: 1px solid #ffffff1f;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.78rem;
+      text-align: center;
+    }
+
+    .tag.live {
+      color: #fff5e8;
+      border-color: #ffffff5e;
+      background: linear-gradient(130deg, #234f7d, #3f2d6a);
+    }
+
+    .feed-text {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .lane {
+      position: relative;
+      display: block;
+      border: 1px dashed #ffffff33;
+      border-radius: 999px;
+      margin-top: 4px;
+      background: #091b2e;
+    }
+
+    .lane.horizontal {
+      height: 14px;
+    }
+
+    .lane.vertical {
+      width: 14px;
+      height: 34px;
+      margin-left: auto;
+      margin-right: auto;
+      border-radius: 12px;
+    }
+
+    .lane.idle {
+      opacity: 0.45;
+    }
+
+    .token {
+      position: absolute;
+      border-radius: 999px;
+      color: #06101f;
+      font-weight: 700;
+      font-size: 0.66rem;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      animation-duration: var(--tick-ms);
+      animation-timing-function: linear;
+      animation-fill-mode: forwards;
+      pointer-events: none;
+    }
+
+    .token-a {
+      min-width: 16px;
+      height: 12px;
+      padding: 0 4px;
+      top: 0;
+      left: 0;
+      background: #49d8b8;
+      animation-name: flow-right;
+    }
+
+    .token-b {
+      width: 12px;
+      height: 12px;
+      left: 0;
+      top: 0;
+      background: #ff9f5f;
+      animation-name: flow-down;
+    }
+
+    .array {
+      grid-column: 2;
+      grid-row: 2;
+      display: grid;
+      gap: 8px;
+      padding: 6px;
+      border-radius: 12px;
+      background: #0b1e35;
+      border: 1px solid #ffffff1f;
+      position: relative;
+    }
+
+    .pe {
+      background: var(--pe);
+      border-radius: 10px;
+      min-height: 74px;
+      border: 1px solid #ffffff22;
+      padding: 8px;
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 3px;
+      transition: background 180ms ease, border-color 180ms ease, transform 180ms ease;
+    }
+
+    .pe strong {
+      font-size: 1rem;
+      color: var(--good);
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    .pe small {
+      color: #d8e7ff;
+      font-size: 0.76rem;
+      opacity: 0.95;
+      min-height: 1.1em;
+      text-align: center;
+    }
+
+    .pe.active {
+      background: linear-gradient(140deg, var(--pe-active), #e86d2a);
+      border-color: #ffffff70;
+      transform: scale(1.02);
+      box-shadow: 0 0 0 2px #ffce8a33;
+    }
+
+    .pe.edge-a {
+      border-left-color: #49d8b8;
+      box-shadow: inset 3px 0 0 #49d8b866;
+    }
+
+    .pe.edge-b {
+      border-top-color: #ff9f5f;
+      box-shadow: inset 0 3px 0 #ff9f5f66;
+    }
+
+    .feed-legend {
+      margin: 0 0 8px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      line-height: 1.35;
+    }
+
+    .flow-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .flow-token {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: left var(--tick-ms) linear, top var(--tick-ms) linear;
+      box-shadow: 0 0 0 1px #ffffff55;
+      color: #04111f;
+    }
+
+    .flow-token.a {
+      background: #49d8b8;
+      box-shadow: 0 0 10px #49d8b855;
+    }
+
+    .flow-token.b {
+      background: #ff9f5f;
+      box-shadow: 0 0 10px #ff9f5f55;
+    }
+
+    .matrices {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .matrix-card {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      padding: 10px;
+      background: #0a2139;
+    }
+
+    .matrix-card h3 {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+      color: var(--accent);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.84rem;
+      table-layout: fixed;
+    }
+
+    td {
+      border: 1px solid #ffffff1a;
+      text-align: center;
+      padding: 6px 2px;
+    }
+
+    .formula {
+      margin-top: 8px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.9rem;
+      min-height: 1.4em;
+    }
+
+    @media (max-width: 900px) {
+      .top { grid-template-columns: 1fr; }
+      .matrices { grid-template-columns: 1fr; }
+      .stream { grid-template-columns: 1fr; }
+    }
+
+    @keyframes intro {
+      from { transform: translateY(8px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    @keyframes reveal {
+      from { transform: translateY(10px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    @keyframes drift {
+      from { transform: translate3d(0, 0, 0); }
+      to { transform: translate3d(-34px, -34px, 0); }
+    }
+
+    @keyframes flow-right {
+      from { transform: translateX(0); }
+      to { transform: translateX(calc(100% - 16px)); }
+    }
+
+    @keyframes flow-down {
+      from { transform: translateY(0); }
+      to { transform: translateY(calc(100% - 12px)); }
+    }
+  </style>
+</head>
+<body>
+  <div class="backdrop"></div>
+  <main class="wrap">
+    <section class="hero">
+      <h1>Systolic TPU: Wavefront Matrix Multiply</h1>
+      <p class="subtitle">
+        This animation shows how a systolic array computes C = A x B. Each processing element (PE)
+        receives synchronized operands, performs multiply-accumulate (MAC), forwards values, and builds one output cell.
+      </p>
+    </section>
+
+    <section class="top">
+      <article class="panel">
+        <div class="controls">
+          <button id="play">Play</button>
+          <button id="pause">Pause</button>
+          <button id="stepBack">Step -1</button>
+          <button id="step">Step +1</button>
+          <button id="reset">Reset</button>
+          <label>
+            Speed
+            <input id="speed" type="range" min="100" max="1200" step="50" value="550" />
+          </label>
+        </div>
+        <div class="cycle" id="cycle">Cycle t = 0</div>
+        <p class="feed-legend">
+          Feed rule: each cycle injects <strong>A[i,k]</strong> at left edge into <strong>PE(i,0)</strong> and <strong>B[k,j]</strong> at top edge into <strong>PE(0,j)</strong>. A shifts right, B shifts down.
+        </p>
+        <div class="array-layout">
+          <div class="top-labels" id="topLabels"></div>
+          <div class="left-labels" id="leftLabels"></div>
+          <div class="array" id="array">
+            <div class="flow-overlay" id="flowOverlay"></div>
+          </div>
+        </div>
+        <div class="formula" id="formula"></div>
+      </article>
+
+      <article class="panel">
+        <div class="stream">
+          <div class="stream-box">
+            <h3>Left Input Stream (A rows)</h3>
+            <div id="streamA"></div>
+          </div>
+          <div class="stream-box">
+            <h3>Top Input Stream (B cols)</h3>
+            <div id="streamB"></div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="matrices">
+        <div class="matrix-card">
+          <h3>Matrix A</h3>
+          <table id="matA"></table>
+        </div>
+        <div class="matrix-card">
+          <h3>Matrix B</h3>
+          <table id="matB"></table>
+        </div>
+        <div class="matrix-card">
+          <h3>Accumulated C</h3>
+          <table id="matC"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const N = 4;
+    const A = [
+      [2, 1, 3, 2],
+      [0, 1, 2, 1],
+      [3, 2, 1, 0],
+      [1, 0, 2, 2]
+    ];
+
+    const B = [
+      [1, 2, 0, 1],
+      [2, 1, 3, 0],
+      [0, 1, 2, 2],
+      [3, 0, 1, 1]
+    ];
+
+    let C = makeZeroMatrix(N);
+    let t = 0;
+    let timer = null;
+
+    const maxCycle = 3 * N - 3;
+
+    const arrayEl = document.getElementById("array");
+    const cycleEl = document.getElementById("cycle");
+    const formulaEl = document.getElementById("formula");
+    const streamAEl = document.getElementById("streamA");
+    const streamBEl = document.getElementById("streamB");
+    const flowOverlayEl = document.getElementById("flowOverlay");
+
+    const peNodes = [];
+    const topFeedNodes = [];
+    const leftFeedNodes = [];
+
+    function makeZeroMatrix(n) {
+      return Array.from({ length: n }, () => Array(n).fill(0));
+    }
+
+    function drawMatrix(tableId, matrix) {
+      const table = document.getElementById(tableId);
+      table.innerHTML = "";
+      matrix.forEach((row) => {
+        const tr = document.createElement("tr");
+        row.forEach((v) => {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+    }
+
+    function buildArray() {
+      arrayEl.style.gridTemplateColumns = `repeat(${N}, minmax(76px, 1fr))`;
+
+      const topLabels = document.getElementById("topLabels");
+      const leftLabels = document.getElementById("leftLabels");
+      topLabels.style.gridTemplateColumns = `repeat(${N}, minmax(76px, 1fr))`;
+      leftLabels.style.gridTemplateRows = `repeat(${N}, 74px)`;
+
+      for (let j = 0; j < N; j++) {
+        const tag = document.createElement("div");
+        tag.className = "tag";
+        tag.id = `top-feed-${j}`;
+        tag.textContent = `B[?,${j}] -> PE(0,${j})`;
+        topLabels.appendChild(tag);
+        topFeedNodes[j] = tag;
+      }
+
+      for (let i = 0; i < N; i++) {
+        const tag = document.createElement("div");
+        tag.className = "tag";
+        tag.id = `left-feed-${i}`;
+        tag.textContent = `A[${i},?] -> PE(${i},0)`;
+        leftLabels.appendChild(tag);
+        leftFeedNodes[i] = tag;
+      }
+
+      for (let i = 0; i < N; i++) {
+        peNodes[i] = [];
+        for (let j = 0; j < N; j++) {
+          const pe = document.createElement("div");
+          pe.className = "pe";
+          pe.innerHTML = `<strong id="sum-${i}-${j}">0</strong><small id="op-${i}-${j}">idle</small>`;
+          arrayEl.appendChild(pe);
+          peNodes[i][j] = pe;
+        }
+      }
+    }
+
+    function renderEdgeFeeds(cycle) {
+      for (let i = 0; i < N; i++) {
+        const k = cycle - i;
+        const tag = leftFeedNodes[i];
+        if (k >= 0 && k < N) {
+          tag.innerHTML = `
+            <span class="feed-text">A[${i},${k}] = ${A[i][k]} -> PE(${i},0)</span>
+            <span class="lane horizontal">
+              <span class="token token-a">${A[i][k]}</span>
+            </span>
+          `;
+          tag.classList.add("live");
+        } else {
+          tag.innerHTML = `
+            <span class="feed-text">A[${i},?] -> PE(${i},0)</span>
+            <span class="lane horizontal idle"></span>
+          `;
+          tag.classList.remove("live");
+        }
+      }
+
+      for (let j = 0; j < N; j++) {
+        const k = cycle - j;
+        const tag = topFeedNodes[j];
+        if (k >= 0 && k < N) {
+          tag.innerHTML = `
+            <span class="feed-text">B[${k},${j}] = ${B[k][j]} -> PE(0,${j})</span>
+            <span class="lane vertical">
+              <span class="token token-b">${B[k][j]}</span>
+            </span>
+          `;
+          tag.classList.add("live");
+        } else {
+          tag.innerHTML = `
+            <span class="feed-text">B[?,${j}] -> PE(0,${j})</span>
+            <span class="lane vertical idle"></span>
+          `;
+          tag.classList.remove("live");
+        }
+      }
+    }
+
+    function renderStreams(cycle) {
+      streamAEl.innerHTML = "";
+      streamBEl.innerHTML = "";
+
+      for (let i = 0; i < N; i++) {
+        const k = cycle - i;
+        const line = document.createElement("div");
+        line.className = "chip-line";
+        line.innerHTML = `<span class="chip">row ${i}</span>`;
+
+        const val = document.createElement("span");
+        val.className = "chip";
+        val.textContent = (k >= 0 && k < N) ? `A[${i},${k}] = ${A[i][k]}` : "-";
+        line.appendChild(val);
+        if (k >= 0 && k < N) {
+          const peHint = document.createElement("span");
+          peHint.className = "chip";
+          peHint.textContent = `-> PE(${i},0)`;
+          line.appendChild(peHint);
+        }
+        streamAEl.appendChild(line);
+      }
+
+      for (let j = 0; j < N; j++) {
+        const k = cycle - j;
+        const line = document.createElement("div");
+        line.className = "chip-line";
+        line.innerHTML = `<span class="chip">col ${j}</span>`;
+
+        const val = document.createElement("span");
+        val.className = "chip";
+        val.textContent = (k >= 0 && k < N) ? `B[${k},${j}] = ${B[k][j]}` : "-";
+        line.appendChild(val);
+        if (k >= 0 && k < N) {
+          const peHint = document.createElement("span");
+          peHint.className = "chip";
+          peHint.textContent = `-> PE(0,${j})`;
+          line.appendChild(peHint);
+        }
+        streamBEl.appendChild(line);
+      }
+    }
+
+    function peCenter(i, j) {
+      const pe = peNodes[i][j];
+      return {
+        x: pe.offsetLeft + pe.offsetWidth / 2 - 8,
+        y: pe.offsetTop + pe.offsetHeight / 2 - 8
+      };
+    }
+
+    function renderInArrayFlow(cycle) {
+      flowOverlayEl.innerHTML = "";
+      const speedMs = Number(document.getElementById("speed").value);
+
+      for (let i = 0; i < N; i++) {
+        for (let k = 0; k < N; k++) {
+          const col = cycle - (k + i);
+          if (col < 0 || col >= N) continue;
+
+          const current = peCenter(i, col);
+          let from = current;
+          if (col > 0) {
+            from = peCenter(i, col - 1);
+          } else {
+            from = { x: current.x - 34, y: current.y };
+          }
+
+          const token = document.createElement("div");
+          token.className = "flow-token a";
+          token.textContent = A[i][k];
+          token.style.left = `${from.x}px`;
+          token.style.top = `${from.y}px`;
+          flowOverlayEl.appendChild(token);
+
+          requestAnimationFrame(() => {
+            token.style.transitionDuration = `${speedMs}ms`;
+            token.style.left = `${current.x}px`;
+            token.style.top = `${current.y}px`;
+          });
+        }
+      }
+
+      for (let k = 0; k < N; k++) {
+        for (let j = 0; j < N; j++) {
+          const row = cycle - (k + j);
+          if (row < 0 || row >= N) continue;
+
+          const current = peCenter(row, j);
+          let from = current;
+          if (row > 0) {
+            from = peCenter(row - 1, j);
+          } else {
+            from = { x: current.x, y: current.y - 34 };
+          }
+
+          const token = document.createElement("div");
+          token.className = "flow-token b";
+          token.textContent = B[k][j];
+          token.style.left = `${from.x}px`;
+          token.style.top = `${from.y}px`;
+          flowOverlayEl.appendChild(token);
+
+          requestAnimationFrame(() => {
+            token.style.transitionDuration = `${speedMs}ms`;
+            token.style.left = `${current.x}px`;
+            token.style.top = `${current.y}px`;
+          });
+        }
+      }
+    }
+
+    function applyCycle(cycle) {
+      let firstOp = "No active MAC this cycle";
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < N; j++) {
+          const pe = peNodes[i][j];
+          pe.classList.remove("active");
+          pe.classList.remove("edge-a");
+          pe.classList.remove("edge-b");
+
+          const k = cycle - i - j;
+          const op = document.getElementById(`op-${i}-${j}`);
+
+          if (k >= 0 && k < N) {
+            const product = A[i][k] * B[k][j];
+            C[i][j] += product;
+
+            pe.classList.add("active");
+            if (j === 0) pe.classList.add("edge-a");
+            if (i === 0) pe.classList.add("edge-b");
+            op.textContent = `${A[i][k]}x${B[k][j]} (+${product})`;
+            document.getElementById(`sum-${i}-${j}`).textContent = C[i][j];
+
+            if (firstOp === "No active MAC this cycle") {
+              firstOp = `PE(${i},${j}): C[${i},${j}] += A[${i},${k}] * B[${k},${j}] = ${A[i][k]}*${B[k][j]}`;
+            }
+          } else {
+            op.textContent = "idle";
+          }
+        }
+      }
+
+      return firstOp;
+    }
+
+    function renderCycleState(lastExecutedCycle, opText) {
+      cycleEl.textContent = `Executed cycle = ${lastExecutedCycle < 0 ? "none" : lastExecutedCycle} / ${maxCycle} | Next feed = ${t}`;
+      renderStreams(Math.max(0, t));
+      renderEdgeFeeds(Math.max(0, t));
+      renderInArrayFlow(Math.max(0, t));
+      formulaEl.textContent = opText;
+      drawMatrix("matC", C);
+    }
+
+    function stepForward() {
+      if (t > maxCycle) {
+        stop();
+        return;
+      }
+
+      const executedCycle = t;
+      const opText = applyCycle(executedCycle);
+      t += 1;
+      renderCycleState(executedCycle, opText);
+    }
+
+    function recomputeToExecutedCycles(executedCycles) {
+      C = makeZeroMatrix(N);
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < N; j++) {
+          document.getElementById(`sum-${i}-${j}`).textContent = "0";
+          document.getElementById(`op-${i}-${j}`).textContent = "idle";
+          peNodes[i][j].classList.remove("active");
+          peNodes[i][j].classList.remove("edge-a");
+          peNodes[i][j].classList.remove("edge-b");
+        }
+      }
+
+      let lastOp = "Press Play or Step +1 to begin wavefront MAC execution.";
+      for (let c = 0; c < executedCycles; c++) {
+        lastOp = applyCycle(c);
+      }
+      t = executedCycles;
+      renderCycleState(t - 1, lastOp);
+    }
+
+    function stepBackward() {
+      stop();
+      if (t <= 0) {
+        recomputeToExecutedCycles(0);
+        return;
+      }
+      recomputeToExecutedCycles(t - 1);
+    }
+
+    function play() {
+      if (timer !== null) return;
+      timer = setInterval(stepForward, Number(document.getElementById("speed").value));
+    }
+
+    function stop() {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function reset() {
+      stop();
+      recomputeToExecutedCycles(0);
+    }
+
+    document.getElementById("play").addEventListener("click", play);
+    document.getElementById("pause").addEventListener("click", stop);
+    document.getElementById("stepBack").addEventListener("click", stepBackward);
+    document.getElementById("step").addEventListener("click", () => {
+      stop();
+      stepForward();
+    });
+    document.getElementById("reset").addEventListener("click", reset);
+
+    document.getElementById("speed").addEventListener("input", () => {
+      document.documentElement.style.setProperty("--tick-ms", `${document.getElementById("speed").value}ms`);
+      if (timer !== null) {
+        stop();
+        play();
+      } else {
+        renderCycleState(t - 1, formulaEl.textContent);
+      }
+    });
+
+    buildArray();
+    document.documentElement.style.setProperty("--tick-ms", `${document.getElementById("speed").value}ms`);
+    drawMatrix("matA", A);
+    drawMatrix("matB", B);
+    reset();
+  </script>
+</body>
+</html>

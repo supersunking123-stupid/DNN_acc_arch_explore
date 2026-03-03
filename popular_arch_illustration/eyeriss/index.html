@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eyeriss Dataflow Explorer</title>
+  <style>
+    :root {
+      --bg0: #081a17;
+      --bg1: #11302f;
+      --card: #0d2320cc;
+      --ink: #eefaf8;
+      --muted: #9fc7c2;
+      --accent: #f6b042;
+      --accent2: #5ce0be;
+      --pe: #184842;
+      --pe-active: #f2a33b;
+      --border: #86a9a433;
+      --tick-ms: 620ms;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(circle at 14% 16%, #265b54 0, transparent 34%),
+        radial-gradient(circle at 84% 15%, #5b3d22 0, transparent 30%),
+        linear-gradient(150deg, var(--bg0), var(--bg1));
+      overflow-x: hidden;
+    }
+
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.45;
+      background-image: linear-gradient(transparent 96%, #ffffff08 96%),
+                        linear-gradient(90deg, transparent 96%, #ffffff08 96%);
+      background-size: 34px 34px;
+      animation: drift 28s linear infinite;
+    }
+
+    .wrap {
+      width: min(1180px, 94vw);
+      margin: 28px auto 42px;
+      display: grid;
+      gap: 16px;
+      animation: intro 480ms ease-out both;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--card);
+      backdrop-filter: blur(5px);
+      padding: 16px;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-family: "Alegreya Sans SC", "Trebuchet MS", sans-serif;
+      font-size: clamp(1.4rem, 4.4vw, 2.2rem);
+      letter-spacing: 0.03em;
+    }
+
+    .hero p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      line-height: 1.42;
+      max-width: 78ch;
+      font-size: 0.98rem;
+    }
+
+    .top {
+      display: grid;
+      grid-template-columns: 1.2fr 0.8fr;
+      gap: 16px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    button {
+      border: 1px solid #ffffff33;
+      background: #1e4d46;
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 140ms ease, background 140ms ease;
+    }
+
+    button:hover { transform: translateY(-1px); }
+    button:active { transform: translateY(1px); }
+
+    input[type="range"] {
+      accent-color: var(--accent2);
+      width: 160px;
+    }
+
+    .cycle {
+      font-family: "JetBrains Mono", "Consolas", monospace;
+      color: #ffe0a2;
+      margin-bottom: 8px;
+    }
+
+    .eyeriss-layout {
+      position: relative;
+      display: grid;
+      grid-template-columns: 220px 1fr 220px;
+      gap: 12px;
+      align-items: stretch;
+      min-height: 360px;
+    }
+
+    .rail, .global, .pe-zone {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #0a1f1c;
+      padding: 10px;
+    }
+
+    .global h3,
+    .rail h3,
+    .pe-zone h3,
+    .stream h3,
+    .mini h3 {
+      margin: 0 0 8px;
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent2);
+    }
+
+    .queue {
+      display: grid;
+      gap: 6px;
+    }
+
+    .chip {
+      border: 1px solid #ffffff24;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.79rem;
+      background: #183f39;
+      color: #ebf9f6;
+    }
+
+    .chip.dim { opacity: 0.45; }
+
+    .rf-line {
+      display: grid;
+      gap: 4px;
+      margin-bottom: 10px;
+    }
+
+    .rf-tag {
+      color: #b8dcd7;
+      font-size: 0.77rem;
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    .pe-zone {
+      position: relative;
+      display: grid;
+      grid-template-rows: auto 1fr;
+      width: 380px;
+      min-width: 380px;
+      height: 360px;
+      min-height: 360px;
+      overflow: hidden;
+      justify-self: center;
+    }
+
+    .pe-grid {
+      position: relative;
+      display: grid;
+      gap: 8px;
+      z-index: 2;
+    }
+
+    .pe {
+      min-height: 76px;
+      border: 1px solid #ffffff24;
+      border-radius: 10px;
+      background: var(--pe);
+      display: grid;
+      place-content: center;
+      gap: 4px;
+      text-align: center;
+      transition: transform 140ms ease, background 140ms ease;
+      padding: 6px;
+    }
+
+    .pe strong {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.96rem;
+      color: #9ff3df;
+    }
+
+    .pe small {
+      font-size: 0.75rem;
+      color: #e8f7f4;
+      min-height: 1.1em;
+    }
+
+    .pe.active {
+      background: linear-gradient(140deg, var(--pe-active), #d8842f);
+      transform: scale(1.02);
+      box-shadow: 0 0 0 2px #ffdca63a;
+    }
+
+    .flow {
+      position: absolute;
+      inset: 10px;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .token {
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: left var(--tick-ms) linear, top var(--tick-ms) linear;
+      color: #06120f;
+      box-shadow: 0 0 0 1px #ffffff5a;
+    }
+
+    .token.ifmap { background: #5ce0be; }
+    .token.filt { background: #f6b042; }
+    .token.psum { background: #9cc7ff; }
+
+    .explain {
+      margin-top: 10px;
+      font-family: "JetBrains Mono", monospace;
+      color: #c5e5e0;
+      font-size: 0.88rem;
+      min-height: 1.35em;
+    }
+
+    .stream {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stream-box {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #09201d;
+      padding: 10px;
+      min-height: 120px;
+    }
+
+    .matrices {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .mini {
+      border: 1px solid #ffffff1f;
+      border-radius: 12px;
+      background: #0a221e;
+      padding: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.83rem;
+    }
+
+    td {
+      border: 1px solid #ffffff1c;
+      text-align: center;
+      padding: 6px 2px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      display: inline-block;
+      vertical-align: -1px;
+      margin-right: 4px;
+    }
+
+    @media (max-width: 980px) {
+      .top { grid-template-columns: 1fr; }
+      .eyeriss-layout { grid-template-columns: 1fr; }
+      .matrices { grid-template-columns: 1fr; }
+    }
+
+    @keyframes intro {
+      from { transform: translateY(8px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    @keyframes drift {
+      from { transform: translate3d(0,0,0); }
+      to { transform: translate3d(-34px,-34px,0); }
+    }
+  </style>
+</head>
+<body>
+  <div class="backdrop"></div>
+  <main class="wrap">
+    <section class="panel hero">
+      <h1>Eyeriss: Row-Stationary Dataflow Explorer</h1>
+      <p>
+        This view illustrates how Eyeriss maps convolution onto a PE array: filter weights are held in local RF,
+        activations stream across PEs, partial sums are accumulated locally then reduced to global buffer.
+      </p>
+    </section>
+
+    <section class="top">
+      <article class="panel">
+        <div class="controls">
+          <button id="play">Play</button>
+          <button id="pause">Pause</button>
+          <button id="stepBack">Step -1</button>
+          <button id="step">Step +1</button>
+          <button id="reset">Reset</button>
+          <label>
+            Speed
+            <input id="speed" type="range" min="120" max="1300" step="40" value="620" />
+          </label>
+        </div>
+        <div class="cycle" id="cycle">t = 0</div>
+
+        <div class="eyeriss-layout">
+          <aside class="rail">
+            <h3>Global Buffer / NoC In</h3>
+            <div class="queue" id="globalIn"></div>
+            <div class="legend">
+              <span><span class="dot" style="background:#5ce0be"></span>ifmap</span>
+              <span><span class="dot" style="background:#f6b042"></span>filter</span>
+              <span><span class="dot" style="background:#9cc7ff"></span>psum</span>
+            </div>
+          </aside>
+
+          <section class="pe-zone">
+            <h3>PE Array (3x3 tile)</h3>
+            <div class="flow" id="flow"></div>
+            <div class="pe-grid" id="peGrid"></div>
+          </section>
+
+          <aside class="global">
+            <h3>Global Buffer / NoC Out</h3>
+            <div class="queue" id="globalOut"></div>
+            <div class="explain" id="explain"></div>
+          </aside>
+        </div>
+      </article>
+
+      <article class="panel stream">
+        <div class="stream-box">
+          <h3>Current Row-Stationary Mapping</h3>
+          <div id="mapping" class="queue"></div>
+        </div>
+        <div class="stream-box">
+          <h3>Traffic Snapshot</h3>
+          <div id="traffic" class="queue"></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="matrices">
+        <div class="mini">
+          <h3>Input Feature Map (4x4)</h3>
+          <table id="ifmap"></table>
+        </div>
+        <div class="mini">
+          <h3>Filter (3x3)</h3>
+          <table id="filter"></table>
+        </div>
+        <div class="mini">
+          <h3>Output Feature Map (2x2)</h3>
+          <table id="ofmap"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const P = 3;
+    const IFMAP = [
+      [1, 2, 0, 1],
+      [3, 1, 2, 0],
+      [0, 1, 3, 2],
+      [2, 0, 1, 1]
+    ];
+
+    const FILTER = [
+      [1, 0, 2],
+      [2, 1, 0],
+      [0, 1, 1]
+    ];
+
+    const OUT_H = 2;
+    const OUT_W = 2;
+    const MACS_PER_OUT = P * P;
+    const TOTAL_STEPS = OUT_H * OUT_W * MACS_PER_OUT;
+
+    let t = 0;
+    let timer = null;
+    let OFMAP = Array.from({ length: OUT_H }, () => Array(OUT_W).fill(0));
+
+    const peGridEl = document.getElementById("peGrid");
+    const flowEl = document.getElementById("flow");
+    const cycleEl = document.getElementById("cycle");
+    const explainEl = document.getElementById("explain");
+    const globalInEl = document.getElementById("globalIn");
+    const globalOutEl = document.getElementById("globalOut");
+    const mappingEl = document.getElementById("mapping");
+    const trafficEl = document.getElementById("traffic");
+
+    const peNodes = [];
+
+    function drawTable(id, matrix) {
+      const table = document.getElementById(id);
+      table.innerHTML = "";
+      matrix.forEach((row) => {
+        const tr = document.createElement("tr");
+        row.forEach((v) => {
+          const td = document.createElement("td");
+          td.textContent = v;
+          tr.appendChild(td);
+        });
+        table.appendChild(tr);
+      });
+    }
+
+    function buildPEGrid() {
+      peGridEl.style.gridTemplateColumns = `repeat(${P}, minmax(72px, 1fr))`;
+      for (let r = 0; r < P; r++) {
+        peNodes[r] = [];
+        for (let c = 0; c < P; c++) {
+          const pe = document.createElement("div");
+          pe.className = "pe";
+          pe.innerHTML = `<strong id="sum-${r}-${c}">w=${FILTER[r][c]}</strong><small id="op-${r}-${c}">idle</small>`;
+          peGridEl.appendChild(pe);
+          peNodes[r][c] = pe;
+        }
+      }
+    }
+
+    function peCenter(r, c) {
+      const pe = peNodes[r][c];
+      const zoneRect = peGridEl.getBoundingClientRect();
+      const peRect = pe.getBoundingClientRect();
+      return {
+        x: peRect.left - zoneRect.left + peRect.width / 2 - 8,
+        y: peRect.top - zoneRect.top + peRect.height / 2 - 8
+      };
+    }
+
+    function progressState(stepIndex) {
+      const outIndex = Math.floor(stepIndex / MACS_PER_OUT);
+      const local = stepIndex % MACS_PER_OUT;
+      const orow = Math.floor(outIndex / OUT_W);
+      const ocol = outIndex % OUT_W;
+      const fr = Math.floor(local / P);
+      const fc = local % P;
+      return { orow, ocol, fr, fc, outIndex, local };
+    }
+
+    function renderQueues(state) {
+      globalInEl.innerHTML = "";
+      globalOutEl.innerHTML = "";
+      mappingEl.innerHTML = "";
+      trafficEl.innerHTML = "";
+
+      const ifVal = IFMAP[state.orow + state.fr][state.ocol + state.fc];
+      const wVal = FILTER[state.fr][state.fc];
+
+      [
+        `ifmap(${state.orow + state.fr},${state.ocol + state.fc}) = ${ifVal}`,
+        `weight(${state.fr},${state.fc}) = ${wVal}`,
+        `target ofmap(${state.orow},${state.ocol})`
+      ].forEach((txt, idx) => {
+        const item = document.createElement("div");
+        item.className = `chip ${idx === 2 ? "" : ""}`;
+        item.textContent = txt;
+        globalInEl.appendChild(item);
+      });
+
+      const produced = document.createElement("div");
+      produced.className = "chip";
+      produced.textContent = `psum to global: ofmap(${state.orow},${state.ocol}) = ${OFMAP[state.orow][state.ocol]}`;
+      globalOutEl.appendChild(produced);
+
+      const idle = document.createElement("div");
+      idle.className = "chip dim";
+      idle.textContent = "other channels idle / multicast window closed";
+      globalOutEl.appendChild(idle);
+
+      [
+        `Stationary: weight w(${state.fr},${state.fc}) held in PE(${state.fr},${state.fc}) RF`,
+        `Activation slides to PE(${state.fr},${state.fc}) via row broadcast`,
+        `Partial sum reduced toward output coordinate (${state.orow},${state.ocol})`
+      ].forEach((txt) => {
+        const item = document.createElement("div");
+        item.className = "chip";
+        item.textContent = txt;
+        mappingEl.appendChild(item);
+      });
+
+      [
+        `DRAM -> Global Buffer: ifmap + filter fetch (amortized)`,
+        `Global Buffer -> NoC: multicast active window`,
+        `Local RF reuse: dominant operation in row-stationary flow`
+      ].forEach((txt, idx) => {
+        const item = document.createElement("div");
+        item.className = `chip ${idx === 2 ? "" : ""}`;
+        item.textContent = txt;
+        trafficEl.appendChild(item);
+      });
+    }
+
+    function clearPEStates() {
+      for (let r = 0; r < P; r++) {
+        for (let c = 0; c < P; c++) {
+          peNodes[r][c].classList.remove("active");
+          document.getElementById(`op-${r}-${c}`).textContent = "idle";
+          document.getElementById(`sum-${r}-${c}`).textContent = `w=${FILTER[r][c]}`;
+        }
+      }
+    }
+
+    function applyStep(stepIndex) {
+      const s = progressState(stepIndex);
+      const val = IFMAP[s.orow + s.fr][s.ocol + s.fc];
+      const w = FILTER[s.fr][s.fc];
+      OFMAP[s.orow][s.ocol] += val * w;
+
+      const pe = peNodes[s.fr][s.fc];
+      pe.classList.add("active");
+      document.getElementById(`sum-${s.fr}-${s.fc}`).textContent = `psum=${OFMAP[s.orow][s.ocol]}`;
+      document.getElementById(`op-${s.fr}-${s.fc}`).textContent = `${val}x${w}`;
+
+      explainEl.textContent = `MAC at PE(${s.fr},${s.fc}): ofmap(${s.orow},${s.ocol}) += ifmap(${s.orow + s.fr},${s.ocol + s.fc}) * w(${s.fr},${s.fc}) = ${val}*${w}`;
+      renderQueues(s);
+      renderFlowTokens(s, val, w);
+    }
+
+    function renderFlowTokens(state, ifVal, wVal) {
+      flowEl.innerHTML = "";
+
+      const active = peCenter(state.fr, state.fc);
+
+      const ifToken = document.createElement("div");
+      ifToken.className = "token ifmap";
+      ifToken.textContent = ifVal;
+      ifToken.style.left = `${active.x - 34}px`;
+      ifToken.style.top = `${active.y}px`;
+      flowEl.appendChild(ifToken);
+      requestAnimationFrame(() => {
+        ifToken.style.left = `${active.x}px`;
+      });
+
+      const wToken = document.createElement("div");
+      wToken.className = "token filt";
+      wToken.textContent = wVal;
+      wToken.style.left = `${active.x}px`;
+      wToken.style.top = `${active.y - 32}px`;
+      flowEl.appendChild(wToken);
+      requestAnimationFrame(() => {
+        wToken.style.top = `${active.y}px`;
+      });
+
+      const psumToken = document.createElement("div");
+      psumToken.className = "token psum";
+      psumToken.textContent = OFMAP[state.orow][state.ocol];
+      psumToken.style.left = `${active.x}px`;
+      psumToken.style.top = `${active.y}px`;
+      flowEl.appendChild(psumToken);
+      requestAnimationFrame(() => {
+        psumToken.style.left = `${active.x + 30}px`;
+        psumToken.style.top = `${active.y + 24}px`;
+      });
+    }
+
+    function renderFrame() {
+      clearPEStates();
+      OFMAP = Array.from({ length: OUT_H }, () => Array(OUT_W).fill(0));
+
+      for (let i = 0; i < t; i++) {
+        applyStep(i);
+      }
+
+      if (t === 0) {
+        explainEl.textContent = "Press Play or Step +1. Weights are stationary in PE local RF, activations stream in, psums accumulate locally.";
+        flowEl.innerHTML = "";
+        globalInEl.innerHTML = `
+          <div class="chip">Waiting for first ifmap/weight multicast</div>
+          <div class="chip dim">NoC injection idle at reset</div>
+        `;
+        globalOutEl.innerHTML = `
+          <div class="chip">No psum committed yet</div>
+          <div class="chip dim">Global writeback idle</div>
+        `;
+        mappingEl.innerHTML = `
+          <div class="chip">Row-stationary setup: weights preloaded into PE RFs</div>
+          <div class="chip">Next step streams first activation window into PEs</div>
+        `;
+        trafficEl.innerHTML = `
+          <div class="chip">Dominant reuse target: local RF and neighbor exchange</div>
+          <div class="chip dim">DRAM traffic minimized until tile boundary</div>
+        `;
+      }
+
+      drawTable("ofmap", OFMAP);
+      cycleEl.textContent = `Executed steps: ${Math.max(0, t - 1)} / ${TOTAL_STEPS - 1} | Next: ${t}`;
+    }
+
+    function stepForward() {
+      if (t >= TOTAL_STEPS) {
+        stop();
+        return;
+      }
+      t += 1;
+      renderFrame();
+    }
+
+    function stepBackward() {
+      stop();
+      if (t <= 0) return;
+      t -= 1;
+      renderFrame();
+    }
+
+    function play() {
+      if (timer !== null) return;
+      timer = setInterval(stepForward, Number(document.getElementById("speed").value));
+    }
+
+    function stop() {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+    }
+
+    function reset() {
+      stop();
+      t = 0;
+      renderFrame();
+    }
+
+    document.getElementById("play").addEventListener("click", play);
+    document.getElementById("pause").addEventListener("click", stop);
+    document.getElementById("step").addEventListener("click", () => {
+      stop();
+      stepForward();
+    });
+    document.getElementById("stepBack").addEventListener("click", stepBackward);
+    document.getElementById("reset").addEventListener("click", reset);
+
+    document.getElementById("speed").addEventListener("input", () => {
+      document.documentElement.style.setProperty("--tick-ms", `${document.getElementById("speed").value}ms`);
+      if (timer !== null) {
+        stop();
+        play();
+      }
+    });
+
+    buildPEGrid();
+    drawTable("ifmap", IFMAP);
+    drawTable("filter", FILTER);
+    document.documentElement.style.setProperty("--tick-ms", `${document.getElementById("speed").value}ms`);
+    reset();
+  </script>
+</body>
+</html>
